@@ -1,567 +1,1081 @@
-import { useState, useCallback, useRef } from "react";
-import * as XLSX from "xlsx";
-import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
-} from "recharts";
-import { Anchor, AlertTriangle, Download, Upload, Wind, Compass } from "lucide-react";
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Seafarer FIRE Calculator</title>
 
-// ─── CONSTANTS ────────────────────────────────────────────────────────────────
-const NAVY = "#0A192F";
-const NAVY2 = "#0D2137";
-const GOLD = "#C5A059";
-const GOLD_LIGHT = "#E8C97A";
-const TEAL = "#2DD4BF";
-const RED = "#EF4444";
-const GREEN = "#22C55E";
+<!-- SheetJS for Excel parsing -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-const REQUIRED_FUEL_COLS = ["Bulan_On", "Bulan_Off", "Gaji_Laut", "Biaya_Laut", "Biaya_Darat"];
-const REQUIRED_PARTS_COLS = ["Nama_Aset", "Alokasi_Persen", "Return_Persen"];
-const REQUIRED_TARGET_COLS = ["Target_Passive_Income"];
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&display=swap');
 
-// ─── TEMPLATE GENERATOR ──────────────────────────────────────────────────────
+  :root {
+    --navy:   #0D1B3E;
+    --navy2:  #162347;
+    --navy3:  #1E3160;
+    --gold:   #C9A84C;
+    --gold2:  #E4C26C;
+    --cream:  #F7F2E8;
+    --smoke:  #EEF0F5;
+    --text:   #1A1F2E;
+    --muted:  #6B7280;
+    --green:  #22C55E;
+    --red:    #EF4444;
+    --glass:  rgba(255,255,255,0.06);
+    --border: rgba(201,168,76,0.25);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--navy);
+    color: var(--cream);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── BACKGROUND ── */
+  .bg-layer {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(ellipse 70% 50% at 15% 20%, rgba(201,168,76,0.08) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 60% at 85% 80%, rgba(30,49,96,0.9) 0%, transparent 70%),
+      linear-gradient(160deg, #0D1B3E 0%, #0A1428 50%, #06111E 100%);
+  }
+  .stars {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      radial-gradient(1px 1px at 20% 15%, rgba(255,255,255,0.6) 0%, transparent 100%),
+      radial-gradient(1px 1px at 40% 35%, rgba(255,255,255,0.4) 0%, transparent 100%),
+      radial-gradient(1.5px 1.5px at 60% 10%, rgba(255,255,255,0.5) 0%, transparent 100%),
+      radial-gradient(1px 1px at 80% 25%, rgba(255,255,255,0.3) 0%, transparent 100%),
+      radial-gradient(1px 1px at 10% 60%, rgba(255,255,255,0.4) 0%, transparent 100%),
+      radial-gradient(1px 1px at 90% 55%, rgba(255,255,255,0.3) 0%, transparent 100%),
+      radial-gradient(1.5px 1.5px at 30% 80%, rgba(255,255,255,0.2) 0%, transparent 100%),
+      radial-gradient(1px 1px at 70% 90%, rgba(255,255,255,0.3) 0%, transparent 100%);
+  }
+
+  /* ── LAYOUT ── */
+  .container {
+    position: relative; z-index: 1;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 0 20px 60px;
+  }
+
+  /* ── HEADER ── */
+  header {
+    text-align: center;
+    padding: 52px 0 36px;
+    border-bottom: 1px solid var(--border);
+  }
+  .ship-icon { font-size: 42px; margin-bottom: 12px; display: block; }
+  header h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(2rem, 5vw, 3.2rem);
+    font-weight: 800;
+    background: linear-gradient(135deg, var(--gold2) 0%, var(--gold) 50%, #A87C2A 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    line-height: 1.15;
+    letter-spacing: -0.5px;
+  }
+  header p {
+    margin-top: 10px;
+    color: rgba(247,242,232,0.6);
+    font-size: 1rem;
+    font-weight: 300;
+  }
+
+  /* ── TABS ── */
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin: 32px 0 0;
+    background: rgba(255,255,255,0.04);
+    border-radius: 12px;
+    padding: 4px;
+    border: 1px solid var(--border);
+  }
+  .tab-btn {
+    flex: 1;
+    padding: 11px 8px;
+    border: none;
+    border-radius: 9px;
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.85rem;
+    font-weight: 500;
+    transition: all .25s;
+    background: transparent;
+    color: rgba(247,242,232,0.5);
+  }
+  .tab-btn.active {
+    background: linear-gradient(135deg, var(--navy3), #243760);
+    color: var(--gold2);
+    border: 1px solid var(--border);
+    box-shadow: 0 2px 12px rgba(0,0,0,0.3);
+  }
+
+  /* ── PANELS ── */
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* ── GLASS CARD ── */
+  .card {
+    background: var(--glass);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 28px 24px;
+    margin-top: 20px;
+    backdrop-filter: blur(12px);
+  }
+  .card-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.1rem;
+    color: var(--gold2);
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* ── FORM GRID ── */
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
+
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: rgba(247,242,232,0.65);
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+  }
+  .field input, .field select {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(201,168,76,0.2);
+    border-radius: 10px;
+    padding: 10px 14px;
+    color: var(--cream);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.95rem;
+    transition: border-color .2s, background .2s;
+    outline: none;
+    width: 100%;
+  }
+  .field input:focus, .field select:focus {
+    border-color: var(--gold);
+    background: rgba(201,168,76,0.06);
+  }
+  .field input::placeholder { color: rgba(247,242,232,0.25); }
+
+  /* ── BUCKET SLIDERS ── */
+  .bucket-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .bucket-label {
+    width: 220px;
+    font-size: 0.85rem;
+    color: rgba(247,242,232,0.75);
+    flex-shrink: 0;
+  }
+  .bucket-label span { display: block; font-size: 0.72rem; color: var(--gold); }
+  .bucket-row input[type=range] {
+    flex: 1;
+    accent-color: var(--gold);
+    height: 4px;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    padding: 0;
+  }
+  .bucket-val {
+    width: 46px;
+    text-align: right;
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: var(--gold2);
+  }
+  .bucket-sum {
+    text-align: right;
+    font-size: 0.85rem;
+    margin-top: 4px;
+    font-weight: 600;
+  }
+  .bucket-sum.ok   { color: var(--green); }
+  .bucket-sum.err  { color: var(--red); }
+
+  /* ── BUTTONS ── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 26px;
+    border-radius: 10px;
+    border: none;
+    cursor: pointer;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.95rem;
+    font-weight: 600;
+    transition: all .25s;
+    text-decoration: none;
+  }
+  .btn-gold {
+    background: linear-gradient(135deg, var(--gold) 0%, #A87C2A 100%);
+    color: var(--navy);
+    box-shadow: 0 4px 16px rgba(201,168,76,0.3);
+  }
+  .btn-gold:hover { transform: translateY(-2px); box-shadow: 0 6px 24px rgba(201,168,76,0.45); }
+  .btn-outline {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--gold2);
+  }
+  .btn-outline:hover { background: rgba(201,168,76,0.08); }
+  .btn-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+
+  /* ── UPLOAD ZONE ── */
+  .upload-zone {
+    border: 2px dashed rgba(201,168,76,0.35);
+    border-radius: 16px;
+    padding: 44px 28px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .25s;
+    margin-top: 20px;
+  }
+  .upload-zone:hover, .upload-zone.drag { border-color: var(--gold); background: rgba(201,168,76,0.05); }
+  .upload-zone .upload-icon { font-size: 48px; margin-bottom: 14px; }
+  .upload-zone h3 { font-family: 'Playfair Display', serif; color: var(--gold2); font-size: 1.3rem; }
+  .upload-zone p  { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+  #file-input { display: none; }
+  .file-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(34,197,94,0.15); border: 1px solid rgba(34,197,94,0.4);
+    border-radius: 20px; padding: 6px 14px; font-size: 0.85rem; color: var(--green);
+    margin-top: 14px;
+  }
+
+  /* ── RESULTS ── */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+  @media (max-width: 640px) { .kpi-grid { grid-template-columns: 1fr 1fr; } }
+  .kpi {
+    background: linear-gradient(135deg, rgba(255,255,255,0.05), rgba(255,255,255,0.02));
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 18px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  }
+  .kpi .kpi-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 10px; }
+  .kpi .kpi-value { font-family: 'Playfair Display', serif; font-size: 1.7rem; color: var(--gold2); line-height: 1; }
+  .kpi .kpi-sub { font-size: 0.78rem; color: rgba(247,242,232,0.4); margin-top: 6px; }
+
+  /* Progress bar */
+  .progress-wrap { margin-top: 20px; }
+  .progress-label { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); margin-bottom: 8px; }
+  .progress-bar { background: rgba(255,255,255,0.08); border-radius: 99px; height: 10px; overflow: hidden; }
+  .progress-fill {
+    height: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, var(--navy3), var(--gold));
+    transition: width 1.2s cubic-bezier(.4,0,.2,1);
+  }
+
+  /* Timeline table */
+  .timeline-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 4px; }
+  .timeline-table th {
+    text-align: left; padding: 10px 12px;
+    background: rgba(201,168,76,0.1);
+    color: var(--gold2);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .timeline-table td {
+    padding: 9px 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    color: rgba(247,242,232,0.8);
+  }
+  .timeline-table tr:last-child td { border-bottom: none; }
+  .timeline-table tr.fire-row td { background: rgba(201,168,76,0.08); color: var(--gold2); font-weight: 600; }
+  .badge-fire {
+    display: inline-block; padding: 2px 8px;
+    background: linear-gradient(90deg, var(--gold) 0%, #A87C2A 100%);
+    border-radius: 99px; font-size: 0.72rem; color: var(--navy); font-weight: 700;
+  }
+
+  /* Allocation breakdown */
+  .alloc-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 6px; }
+  .alloc-card {
+    border-radius: 12px;
+    padding: 16px;
+    text-align: center;
+    border: 1px solid rgba(255,255,255,0.07);
+  }
+  .alloc-card .alloc-name { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.6px; opacity: .6; }
+  .alloc-card .alloc-amount { font-family: 'Playfair Display', serif; font-size: 1.3rem; margin: 6px 0; }
+  .alloc-card .alloc-pct { font-size: 0.8rem; opacity: .5; }
+  .alloc-1 { background: rgba(34,197,94,0.08);   border-color: rgba(34,197,94,0.2);   }
+  .alloc-2 { background: rgba(201,168,76,0.08);  border-color: var(--border); }
+  .alloc-3 { background: rgba(99,102,241,0.08);  border-color: rgba(99,102,241,0.2); }
+  .alloc-1 .alloc-amount { color: var(--green); }
+  .alloc-2 .alloc-amount { color: var(--gold2); }
+  .alloc-3 .alloc-amount { color: #a5b4fc; }
+
+  /* Error/info boxes */
+  .msg { border-radius: 10px; padding: 14px 18px; margin-top: 16px; font-size: 0.9rem; }
+  .msg-info  { background: rgba(201,168,76,0.1); border: 1px solid rgba(201,168,76,0.3); color: var(--gold2); }
+  .msg-error { background: rgba(239,68,68,0.1);  border: 1px solid rgba(239,68,68,0.3);  color: #fca5a5; }
+  .msg-ok    { background: rgba(34,197,94,0.1);  border: 1px solid rgba(34,197,94,0.3);  color: #86efac; }
+
+  /* Chart */
+  .chart-wrap { position: relative; height: 220px; margin-top: 8px; }
+  canvas { width: 100% !important; }
+
+  /* Scrollable table wrapper */
+  .table-scroll { overflow-x: auto; }
+
+  /* Divider */
+  hr.divider { border: none; border-top: 1px solid var(--border); margin: 24px 0; }
+
+  /* Hide result initially */
+  #results-panel { display: none; }
+  #results-panel.visible { display: block; }
+
+  /* Footer */
+  footer { text-align: center; padding: 32px 0 0; color: rgba(247,242,232,0.2); font-size: 0.8rem; }
+  footer a { color: var(--gold); text-decoration: none; }
+</style>
+</head>
+<body>
+
+<div class="bg-layer"></div>
+<div class="stars"></div>
+
+<div class="container">
+  <!-- HEADER -->
+  <header>
+    <span class="ship-icon">⚓</span>
+    <h1>Seafarer FIRE Calculator</h1>
+    <p>Hitung kapan kamu bisa bebas finansial — dirancang khusus untuk pelaut</p>
+  </header>
+
+  <!-- TABS -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('manual')">✏️ Input Manual</button>
+    <button class="tab-btn" onclick="switchTab('upload')">📤 Upload Excel</button>
+    <button class="tab-btn" onclick="switchTab('info')">📖 Panduan</button>
+  </div>
+
+  <!-- ═══ TAB: MANUAL ═══════════════════════════════════════ -->
+  <div id="tab-manual" class="panel active">
+
+    <div class="card">
+      <div class="card-title">🧭 Profil Pelaut</div>
+      <div class="form-grid">
+        <div class="field">
+          <label>Usia Saat Ini</label>
+          <input type="number" id="m_age" placeholder="32" value="32">
+        </div>
+        <div class="field">
+          <label>Target Usia FIRE</label>
+          <input type="number" id="m_fire_age" placeholder="45" value="45">
+        </div>
+        <div class="field">
+          <label>Gaji / Kontrak (USD/bulan)</label>
+          <input type="number" id="m_salary" placeholder="3500" value="3500">
+        </div>
+        <div class="field">
+          <label>Durasi Kontrak (bulan berlayar)</label>
+          <input type="number" id="m_contract" placeholder="8" value="8">
+        </div>
+        <div class="field">
+          <label>Durasi Cuti (bulan di darat)</label>
+          <input type="number" id="m_leave" placeholder="4" value="4">
+        </div>
+        <div class="field">
+          <label>Tabungan / Investasi Saat Ini (USD)</label>
+          <input type="number" id="m_savings" placeholder="15000" value="15000">
+        </div>
+        <div class="field">
+          <label>Pengeluaran Bulanan Saat Ini (USD)</label>
+          <input type="number" id="m_expense" placeholder="800" value="800">
+        </div>
+        <div class="field">
+          <label>Target Pengeluaran Bulanan Saat FIRE (USD)</label>
+          <input type="number" id="m_fire_expense" placeholder="2000" value="2000">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">📈 Asumsi Investasi</div>
+      <div class="form-grid">
+        <div class="field">
+          <label>Return Investasi Tahunan (%)</label>
+          <input type="number" id="m_return" placeholder="8" value="8">
+        </div>
+        <div class="field">
+          <label>Inflasi Tahunan (%)</label>
+          <input type="number" id="m_inflation" placeholder="5" value="5">
+        </div>
+        <div class="field">
+          <label>Zakat Penghasilan (%)</label>
+          <input type="number" id="m_zakat" placeholder="2.5" value="2.5">
+        </div>
+        <div class="field">
+          <label>Safe Withdrawal Rate / SWR (%)</label>
+          <input type="number" id="m_swr" placeholder="4" value="4">
+        </div>
+        <div class="field">
+          <label>Kurs USD / IDR</label>
+          <input type="number" id="m_kurs" placeholder="16000" value="16000">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">🪣 Alokasi Pendapatan (3 Ember)</div>
+      <p style="font-size:.84rem;color:var(--muted);margin-bottom:18px;">Setelah zakat dipotong. Total harus = 100%.</p>
+
+      <div class="bucket-row">
+        <div class="bucket-label">Ember 1 — Kebutuhan<span>Living Expenses</span></div>
+        <input type="range" id="b1" min="0" max="100" value="50" oninput="syncBucket()">
+        <div class="bucket-val" id="b1v">50%</div>
+      </div>
+      <div class="bucket-row">
+        <div class="bucket-label">Ember 2 — Investasi<span>Wealth Building</span></div>
+        <input type="range" id="b2" min="0" max="100" value="30" oninput="syncBucket()">
+        <div class="bucket-val" id="b2v">30%</div>
+      </div>
+      <div class="bucket-row">
+        <div class="bucket-label">Ember 3 — Dana Darurat/Cuti<span>Shore Leave Runway</span></div>
+        <input type="range" id="b3" min="0" max="100" value="20" oninput="syncBucket()">
+        <div class="bucket-val" id="b3v">20%</div>
+      </div>
+
+      <div id="bucket-sum-msg" class="bucket-sum ok">✓ Total: 100% — Sempurna!</div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-gold" onclick="calculate('manual')">⚡ Hitung FIRE Saya</button>
+      <button class="btn btn-outline" onclick="resetForm()">↺ Reset</button>
+    </div>
+  </div>
+
+  <!-- ═══ TAB: UPLOAD ════════════════════════════════════════ -->
+  <div id="tab-upload" class="panel">
+
+    <div class="card">
+      <div class="card-title">📥 Download Template Excel</div>
+      <p style="font-size:.9rem;color:rgba(247,242,232,0.6);margin-bottom:18px;">
+        Download template, isi data kamu, lalu upload kembali untuk dihitung otomatis.
+      </p>
+      <button class="btn btn-gold" onclick="downloadTemplate()">⬇️ Download FIRE_Template.xlsx</button>
+    </div>
+
+    <div class="upload-zone" id="upload-zone" onclick="document.getElementById('file-input').click()"
+      ondragover="event.preventDefault();this.classList.add('drag')"
+      ondragleave="this.classList.remove('drag')"
+      ondrop="handleDrop(event)">
+      <input type="file" id="file-input" accept=".xlsx,.xls" onchange="handleFile(event)">
+      <div class="upload-icon">📊</div>
+      <h3>Upload File Excel</h3>
+      <p>Klik atau drag & drop file .xlsx kamu ke sini</p>
+      <div id="file-badge-wrap"></div>
+    </div>
+
+    <div id="upload-msg"></div>
+
+    <div class="btn-row" id="upload-calc-row" style="display:none;">
+      <button class="btn btn-gold" onclick="calculate('upload')">⚡ Hitung dari Excel</button>
+    </div>
+  </div>
+
+  <!-- ═══ TAB: INFO ══════════════════════════════════════════ -->
+  <div id="tab-info" class="panel">
+    <div class="card">
+      <div class="card-title">📖 Cara Menggunakan</div>
+      <div style="font-size:.9rem;line-height:1.8;color:rgba(247,242,232,0.75);">
+        <p><strong style="color:var(--gold2);">1. Input Manual</strong> — Isi semua kolom di tab "Input Manual", atur slider alokasi, klik Hitung.</p>
+        <p style="margin-top:10px;"><strong style="color:var(--gold2);">2. Upload Excel</strong> — Download template, isi data di Excel (sel biru = input kamu), simpan, upload, klik Hitung.</p>
+        <p style="margin-top:10px;"><strong style="color:var(--gold2);">3. Zakat</strong> — Dihitung 2.5% dari gaji bersih sebelum alokasi bucket. Ini wajib dibayar pertama.</p>
+        <hr class="divider">
+        <p><strong style="color:var(--gold2);">Formula FIRE Number:</strong></p>
+        <p style="background:rgba(255,255,255,0.04);border-radius:8px;padding:12px 16px;margin:10px 0;font-family:monospace;font-size:.85rem;color:var(--gold);">
+          FIRE Number = (Target Pengeluaran Tahunan × 1.05ⁿ) ÷ SWR%
+        </p>
+        <p><em>n = tahun dari sekarang sampai FIRE. Inflasi-adjusted.</em></p>
+        <hr class="divider">
+        <p><strong style="color:var(--gold2);">Cycle Pelaut:</strong> Hanya bulan aktif berlayar yang menghasilkan tabungan. Bulan cuti menggunakan dana Ember 3. Ini sudah diperhitungkan dalam proyeksi.</p>
+        <hr class="divider">
+        <p><strong style="color:var(--gold2);">Deploy ke Vercel:</strong></p>
+        <ol style="padding-left:20px;margin-top:8px;">
+          <li>Upload file <code style="background:rgba(255,255,255,0.08);padding:2px 6px;border-radius:4px;">fire-calculator.html</code> ke GitHub</li>
+          <li>Buat repo baru, push file ini</li>
+          <li>Buka <a href="https://vercel.com" target="_blank" style="color:var(--gold);">vercel.com</a>, import repo GitHub</li>
+          <li>Vercel auto-detect — deploy selesai dalam &lt;1 menit</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ RESULTS ════════════════════════════════════════════ -->
+  <div id="results-panel">
+
+    <hr class="divider" style="margin-top:32px;">
+    <h2 style="font-family:'Playfair Display',serif;color:var(--gold2);font-size:1.5rem;text-align:center;margin-bottom:4px;">
+      🏆 Proyeksi FIRE Kamu
+    </h2>
+    <p id="res-name" style="text-align:center;color:var(--muted);font-size:.9rem;margin-bottom:20px;"></p>
+
+    <!-- KPI Grid -->
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">FIRE Number</div>
+        <div class="kpi-value" id="kpi-fire-num">—</div>
+        <div class="kpi-sub">Dana yang dibutuhkan</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Estimasi Tahun FIRE</div>
+        <div class="kpi-value" id="kpi-fire-year">—</div>
+        <div class="kpi-sub" id="kpi-fire-age-sub">Usia —</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Sisa Waktu</div>
+        <div class="kpi-value" id="kpi-years-left">—</div>
+        <div class="kpi-sub">Tahun lagi</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Tabungan Investasi / Kontrak</div>
+        <div class="kpi-value" id="kpi-invest-per-contract">—</div>
+        <div class="kpi-sub">USD per siklus berlayar</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Zakat Tahunan</div>
+        <div class="kpi-value" id="kpi-zakat">—</div>
+        <div class="kpi-sub">Wajib dibayar pertama</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Real Return (net inflasi)</div>
+        <div class="kpi-value" id="kpi-real-return">—</div>
+        <div class="kpi-sub">Return riil per tahun</div>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div class="card" style="margin-top:20px;">
+      <div class="card-title">📊 Progres Menuju FIRE</div>
+      <div class="progress-wrap">
+        <div class="progress-label">
+          <span>Tabungan Sekarang</span>
+          <span id="prog-label">0%</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" id="prog-fill" style="width:0%"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:.8rem;color:var(--muted);">
+          <span id="prog-current">$0</span>
+          <span id="prog-target">Target: $0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Allocation Breakdown -->
+    <div class="card">
+      <div class="card-title">🪣 Breakdown Alokasi per Bulan Berlayar</div>
+      <div class="alloc-grid">
+        <div class="alloc-card alloc-1">
+          <div class="alloc-name">Ember 1 — Kebutuhan</div>
+          <div class="alloc-amount" id="alloc1">$0</div>
+          <div class="alloc-pct" id="alloc1p">0%</div>
+        </div>
+        <div class="alloc-card alloc-2">
+          <div class="alloc-name">Ember 2 — Investasi</div>
+          <div class="alloc-amount" id="alloc2">$0</div>
+          <div class="alloc-pct" id="alloc2p">0%</div>
+        </div>
+        <div class="alloc-card alloc-3">
+          <div class="alloc-name">Ember 3 — Dana Cuti</div>
+          <div class="alloc-amount" id="alloc3">$0</div>
+          <div class="alloc-pct" id="alloc3p">0%</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trajectory Table -->
+    <div class="card">
+      <div class="card-title">📅 Tabel Proyeksi Tahunan</div>
+      <div class="table-scroll">
+        <table class="timeline-table" id="timeline-table">
+          <thead>
+            <tr>
+              <th>Tahun</th>
+              <th>Usia</th>
+              <th>Portfolio (USD)</th>
+              <th>Portfolio (IDR)</th>
+              <th>FIRE Number</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="timeline-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="btn-row" style="justify-content:center;">
+      <button class="btn btn-outline" onclick="window.print()">🖨️ Print / PDF</button>
+      <button class="btn btn-outline" onclick="exportResultCSV()">💾 Export CSV</button>
+    </div>
+  </div>
+
+  <footer>
+    <p>Seafarer FIRE Calculator · Halal-compliant · Zakat-first 🕌</p>
+    <p style="margin-top:4px;">Deploy ke <a href="https://vercel.com" target="_blank">Vercel</a> atau <a href="https://pages.github.com" target="_blank">GitHub Pages</a></p>
+  </footer>
+</div>
+
+<script>
+// ══════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════
+let uploadedData = null;
+let lastResult   = null;
+
+// ══════════════════════════════════════════════
+//  TABS
+// ══════════════════════════════════════════════
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach((b,i)=>{
+    b.classList.toggle('active', ['manual','upload','info'][i] === name);
+  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+}
+
+// ══════════════════════════════════════════════
+//  BUCKET SYNC
+// ══════════════════════════════════════════════
+function syncBucket() {
+  const b1 = +document.getElementById('b1').value;
+  const b2 = +document.getElementById('b2').value;
+  const b3 = +document.getElementById('b3').value;
+  document.getElementById('b1v').textContent = b1+'%';
+  document.getElementById('b2v').textContent = b2+'%';
+  document.getElementById('b3v').textContent = b3+'%';
+  const total = b1+b2+b3;
+  const msg = document.getElementById('bucket-sum-msg');
+  if (total === 100) {
+    msg.textContent = '✓ Total: 100% — Sempurna!';
+    msg.className = 'bucket-sum ok';
+  } else {
+    msg.textContent = `⚠ Total: ${total}% — Harus tepat 100%`;
+    msg.className = 'bucket-sum err';
+  }
+}
+
+// ══════════════════════════════════════════════
+//  CORE FIRE CALCULATION
+// ══════════════════════════════════════════════
+function fireCalc(d) {
+  const {
+    current_age, fire_age, monthly_salary,
+    contract_months, leave_months,
+    current_savings, monthly_expense,
+    fire_monthly_expense, annual_return,
+    inflation, zakat_pct, swr,
+    kurs, bucket1, bucket2, bucket3
+  } = d;
+
+  const realReturn   = (annual_return - inflation) / 100;
+  const annualReturn = annual_return / 100;
+  const inflRate     = inflation / 100;
+  const swrRate      = swr / 100;
+  const zakatRate    = zakat_pct / 100;
+  const yearsToFire  = fire_age - current_age;
+
+  // Salary after zakat
+  const netSalary = monthly_salary * (1 - zakatRate);
+
+  // Per-month investment during contract
+  const monthlyInvest = netSalary * (bucket2 / 100);
+
+  // FIRE Number (inflation-adjusted)
+  const annualFireExpense = fire_monthly_expense * 12;
+  const inflAdjFireExpense = annualFireExpense * Math.pow(1 + inflRate, yearsToFire);
+  const fireNumber = inflAdjFireExpense / swrRate;
+
+  // Annual contribution (only contract months earn, cuti months = net zero investasi)
+  const cycleLength  = contract_months + leave_months;
+  const contractFrac = contract_months / cycleLength;
+  const annualContrib = monthlyInvest * 12 * contractFrac;
+
+  // Project year-by-year
+  const rows = [];
+  let portfolio = current_savings;
+  let fireYear  = null;
+  let fireYearsLeft = yearsToFire;
+
+  for (let y = 0; y <= Math.max(yearsToFire + 5, 30); y++) {
+    const age = current_age + y;
+    const year = new Date().getFullYear() + y;
+    const fireNumNow = annualFireExpense * Math.pow(1 + inflRate, y) / swrRate;
+
+    if (y > 0) {
+      portfolio = portfolio * (1 + annualReturn) + annualContrib;
+    }
+
+    const isFire = portfolio >= fireNumNow;
+    if (isFire && fireYear === null) {
+      fireYear = year;
+      fireYearsLeft = y;
+    }
+
+    rows.push({
+      year, age,
+      portfolio: Math.round(portfolio),
+      portfolioIDR: Math.round(portfolio * kurs),
+      fireNum: Math.round(fireNumNow),
+      isFire
+    });
+
+    if (y > yearsToFire + 10 && isFire) break;
+  }
+
+  const zakatAnnual = monthly_salary * zakatRate * 12 * contractFrac;
+
+  return {
+    fireNumber: Math.round(fireNumber),
+    fireYear:   fireYear || (new Date().getFullYear() + yearsToFire),
+    fireYearsLeft,
+    fireAge:    current_age + fireYearsLeft,
+    annualContrib: Math.round(annualContrib),
+    investPerContract: Math.round(monthlyInvest * contract_months),
+    zakatAnnual: Math.round(zakatAnnual),
+    realReturn: ((1 + annualReturn) / (1 + inflRate) - 1) * 100,
+    currentSavings: current_savings,
+    netSalary: Math.round(netSalary),
+    bucket1: Math.round(netSalary * (bucket1/100)),
+    bucket2: Math.round(netSalary * (bucket2/100)),
+    bucket3: Math.round(netSalary * (bucket3/100)),
+    bucket1p: bucket1, bucket2p: bucket2, bucket3p: bucket3,
+    rows, kurs
+  };
+}
+
+// ══════════════════════════════════════════════
+//  RENDER RESULTS
+// ══════════════════════════════════════════════
+function renderResults(r, name) {
+  lastResult = r;
+
+  document.getElementById('results-panel').classList.add('visible');
+  document.getElementById('res-name').textContent = name ? `Hasil untuk: ${name}` : '';
+
+  const fmt  = n => '$' + n.toLocaleString('id-ID');
+  const fmtI = n => 'Rp' + n.toLocaleString('id-ID');
+
+  document.getElementById('kpi-fire-num').textContent   = fmt(r.fireNumber);
+  document.getElementById('kpi-fire-year').textContent  = r.fireYear;
+  document.getElementById('kpi-fire-age-sub').textContent = `Usia ${r.fireAge}`;
+  document.getElementById('kpi-years-left').textContent = r.fireYearsLeft;
+  document.getElementById('kpi-invest-per-contract').textContent = fmt(r.investPerContract);
+  document.getElementById('kpi-zakat').textContent      = fmt(r.zakatAnnual) + '/thn';
+  document.getElementById('kpi-real-return').textContent = r.realReturn.toFixed(1) + '%';
+
+  // Progress
+  const pct = Math.min((r.currentSavings / r.fireNumber) * 100, 100);
+  document.getElementById('prog-fill').style.width   = pct + '%';
+  document.getElementById('prog-label').textContent  = pct.toFixed(1) + '%';
+  document.getElementById('prog-current').textContent = fmt(r.currentSavings);
+  document.getElementById('prog-target').textContent  = 'Target: ' + fmt(r.fireNumber);
+
+  // Allocation
+  document.getElementById('alloc1').textContent  = fmt(r.bucket1);
+  document.getElementById('alloc2').textContent  = fmt(r.bucket2);
+  document.getElementById('alloc3').textContent  = fmt(r.bucket3);
+  document.getElementById('alloc1p').textContent = r.bucket1p + '% gaji bersih';
+  document.getElementById('alloc2p').textContent = r.bucket2p + '% gaji bersih';
+  document.getElementById('alloc3p').textContent = r.bucket3p + '% gaji bersih';
+
+  // Table
+  const tbody = document.getElementById('timeline-body');
+  tbody.innerHTML = '';
+  for (const row of r.rows) {
+    const tr = document.createElement('tr');
+    if (row.isFire && row.year === r.fireYear) tr.className = 'fire-row';
+    tr.innerHTML = `
+      <td>${row.year}</td>
+      <td>${row.age}</td>
+      <td>${fmt(row.portfolio)}</td>
+      <td>${fmtI(row.portfolioIDR)}</td>
+      <td>${fmt(row.fireNum)}</td>
+      <td>${row.year === r.fireYear ? '<span class="badge-fire">🔥 FIRE!</span>' : row.portfolio >= row.fireNum ? '✅' : `${((row.portfolio/row.fireNum)*100).toFixed(0)}%`}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  setTimeout(() => {
+    document.getElementById('results-panel').scrollIntoView({behavior:'smooth', block:'start'});
+  }, 100);
+}
+
+// ══════════════════════════════════════════════
+//  CALCULATE
+// ══════════════════════════════════════════════
+function calculate(source) {
+  let d;
+  if (source === 'manual') {
+    const b1 = +document.getElementById('b1').value;
+    const b2 = +document.getElementById('b2').value;
+    const b3 = +document.getElementById('b3').value;
+    if (b1+b2+b3 !== 100) {
+      alert('Total alokasi bucket harus = 100%. Sekarang: '+(b1+b2+b3)+'%');
+      return;
+    }
+    d = {
+      current_age:         +document.getElementById('m_age').value,
+      fire_age:            +document.getElementById('m_fire_age').value,
+      monthly_salary:      +document.getElementById('m_salary').value,
+      contract_months:     +document.getElementById('m_contract').value,
+      leave_months:        +document.getElementById('m_leave').value,
+      current_savings:     +document.getElementById('m_savings').value,
+      monthly_expense:     +document.getElementById('m_expense').value,
+      fire_monthly_expense:+document.getElementById('m_fire_expense').value,
+      annual_return:       +document.getElementById('m_return').value,
+      inflation:           +document.getElementById('m_inflation').value,
+      zakat_pct:           +document.getElementById('m_zakat').value,
+      swr:                 +document.getElementById('m_swr').value,
+      kurs:                +document.getElementById('m_kurs').value,
+      bucket1: b1, bucket2: b2, bucket3: b3
+    };
+  } else {
+    if (!uploadedData) { alert('Upload file Excel terlebih dahulu!'); return; }
+    d = uploadedData;
+  }
+
+  // Validate
+  if (d.fire_age <= d.current_age) { alert('Target usia FIRE harus lebih besar dari usia saat ini.'); return; }
+  if (d.monthly_salary <= 0)       { alert('Gaji harus lebih dari 0.'); return; }
+
+  const result = fireCalc(d);
+  renderResults(result, d.name || null);
+}
+
+// ══════════════════════════════════════════════
+//  EXCEL HANDLING
+// ══════════════════════════════════════════════
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('upload-zone').classList.remove('drag');
+  const file = e.dataTransfer.files[0];
+  if (file) processExcel(file);
+}
+
+function handleFile(e) {
+  const file = e.target.files[0];
+  if (file) processExcel(file);
+}
+
+function processExcel(file) {
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const wb   = XLSX.read(e.target.result, {type:'array'});
+      const ws   = wb.Sheets['Profile'] || wb.Sheets[wb.SheetNames[0]];
+      const data = XLSX.utils.sheet_to_json(ws, {header:1, defval:''});
+
+      // Parse — row index matches our template (0-indexed)
+      // Profile sheet: B5=row4, B6=row5... (0-indexed: data[4][1] etc.)
+      const g = (r, c=1) => {
+        const val = data[r] && data[r][c] !== undefined ? data[r][c] : null;
+        return val;
+      };
+
+      const parsed = {
+        name:                g(4),   // B5
+        current_age:        +g(5),   // B6
+        fire_age:           +g(6),   // B7
+        monthly_salary:     +g(7),   // B8
+        contract_months:    +g(8),   // B9
+        leave_months:       +g(9),   // B10
+        current_savings:    +g(10),  // B11
+        monthly_expense:    +g(11),  // B12
+        annual_return:      +g(14),  // B15
+        inflation:          +g(15),  // B16
+        kurs:               +g(16),  // B17
+        zakat_pct:          +g(17),  // B18
+        swr:                +g(18),  // B19
+        bucket1:            +g(22),  // B23
+        bucket2:            +g(23),  // B24
+        bucket3:            +g(24),  // B25
+        fire_monthly_expense:+g(27), // B28
+      };
+
+      // Fallback defaults
+      if (!parsed.annual_return) parsed.annual_return = 8;
+      if (!parsed.inflation)     parsed.inflation = 5;
+      if (!parsed.kurs)          parsed.kurs = 16000;
+      if (!parsed.zakat_pct)     parsed.zakat_pct = 2.5;
+      if (!parsed.swr)           parsed.swr = 4;
+      if (!parsed.bucket1)       parsed.bucket1 = 50;
+      if (!parsed.bucket2)       parsed.bucket2 = 30;
+      if (!parsed.bucket3)       parsed.bucket3 = 20;
+      if (!parsed.fire_monthly_expense) parsed.fire_monthly_expense = parsed.monthly_expense * 1.5;
+
+      uploadedData = parsed;
+
+      // UI feedback
+      document.getElementById('file-badge-wrap').innerHTML =
+        `<div class="file-badge">✅ ${file.name} — berhasil dibaca</div>`;
+      document.getElementById('upload-calc-row').style.display = 'flex';
+
+      const msg = document.getElementById('upload-msg');
+      msg.className = 'msg msg-ok';
+      msg.innerHTML = `<strong>Data berhasil dibaca!</strong><br>
+        Nama: ${parsed.name || '—'} · Usia: ${parsed.current_age} · Gaji: $${parsed.monthly_salary?.toLocaleString()}/bln`;
+
+    } catch(err) {
+      document.getElementById('upload-msg').className = 'msg msg-error';
+      document.getElementById('upload-msg').innerHTML =
+        `<strong>Gagal membaca file.</strong> Pastikan menggunakan template resmi. Error: ${err.message}`;
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// ══════════════════════════════════════════════
+//  DOWNLOAD TEMPLATE  (generated in-browser)
+// ══════════════════════════════════════════════
 function downloadTemplate() {
+  /* Build a workbook in-browser using SheetJS so no server needed */
   const wb = XLSX.utils.book_new();
 
-  const fuelData = [
-    { Bulan_On: 8, Bulan_Off: 4, Gaji_Laut: 3000, Biaya_Laut: 500, Biaya_Darat: 800 }
+  const profileData = [
+    ["🚢 SEAFARER FIRE CALCULATOR — INPUT TEMPLATE","","",""],
+    ["Isi data di bawah ini (kolom B). Jangan ubah struktur baris.","","",""],
+    ["","","",""],
+    ["A. PROFIL KEUANGAN DASAR","","",""],
+    ["Nama / Nama Kapal",            "", "Teks bebas", ""],
+    ["Usia Saat Ini",                "", "Tahun (contoh: 32)", ""],
+    ["Target Usia FIRE",             "", "Tahun (contoh: 45)", ""],
+    ["Gaji Bulanan (USD)",           "", "Dalam USD (contoh: 3500)", ""],
+    ["Durasi Kontrak (bulan berlayar)", "", "Contoh: 8", ""],
+    ["Durasi Cuti (bulan di darat)", "", "Contoh: 4", ""],
+    ["Tabungan/Investasi Saat Ini (USD)", "", "Total aset investasi saat ini", ""],
+    ["Pengeluaran Bulanan Saat Ini (USD)", "", "Rata-rata pengeluaran/bulan", ""],
+    ["","","",""],
+    ["B. ASUMSI INVESTASI & INFLASI","","",""],
+    ["Return Investasi Tahunan (%)",     8,  "Default: 8", ""],
+    ["Inflasi Tahunan (%)",              5,  "Default: 5", ""],
+    ["Kurs USD/IDR",                 16000,  "Default: 16000", ""],
+    ["Zakat Penghasilan (%)",          2.5,  "Default: 2.5 — wajib dibayar pertama", ""],
+    ["Safe Withdrawal Rate / SWR (%)",   4,  "Default: 4 (rule of 4%)", ""],
+    ["","","",""],
+    ["C. ALOKASI PENDAPATAN (3 EMBER — total harus = 100%)","","",""],
+    ["Keterangan: setelah zakat dipotong","","",""],
+    ["Ember 1 — KEBUTUHAN (%)",         50,  "Contoh: 50", ""],
+    ["Ember 2 — INVESTASI (%)",         30,  "Contoh: 30", ""],
+    ["Ember 3 — DANA DARURAT/CUTI (%)", 20,  "Contoh: 20", ""],
+    ["","","",""],
+    ["D. TARGET PENGELUARAN SAAT FIRE","","",""],
+    ["Target Pengeluaran Bulanan Saat FIRE (USD)", "", "Berapa USD/bulan saat FIRE", ""],
+    ["Pengeluaran Keluarga Bulanan (IDR)",          "", "Biaya bulanan keluarga di Indonesia", ""],
   ];
-  const partsData = [
-    { Nama_Aset: "Saham Dividen", Alokasi_Persen: 40, Return_Persen: 8 },
-    { Nama_Aset: "Obligasi/Sukuk", Alokasi_Persen: 30, Return_Persen: 6 },
-    { Nama_Aset: "REITs", Alokasi_Persen: 20, Return_Persen: 7 },
-    { Nama_Aset: "Deposito", Alokasi_Persen: 10, Return_Persen: 5 }
+
+  const ws = XLSX.utils.aoa_to_sheet(profileData);
+  ws['!cols'] = [{wch:45},{wch:18},{wch:40},{wch:10}];
+  XLSX.utils.book_append_sheet(wb, ws, "Profile");
+
+  const instrData = [
+    ["📖 PETUNJUK PENGISIAN",""],
+    ["",""],
+    ["1. Buka sheet 'Profile'", "Isi semua sel kolom B dengan data kamu"],
+    ["2. Baris kuning (14-19)", "Sudah ada nilai default — ubah jika perlu"],
+    ["3. Zakat", "Default 2.5% dari gaji. Dihitung otomatis oleh kalkulator"],
+    ["4. Bucket / Ember (23-25)", "Pastikan jumlah 3 bucket = 100%"],
+    ["5. Simpan file", "Simpan sebagai .xlsx, jangan ubah nama sheet"],
+    ["6. Upload", "Klik Upload di web app, pilih file ini, klik HITUNG"],
+    ["7. Hasil", "Kalkulator menampilkan proyeksi FIRE lengkap"],
   ];
-  const targetData = [{ Target_Passive_Income: 2000 }];
+  const ws2 = XLSX.utils.aoa_to_sheet(instrData);
+  ws2['!cols'] = [{wch:35},{wch:55}];
+  XLSX.utils.book_append_sheet(wb, ws2, "Petunjuk");
 
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(fuelData), "Fueling");
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(partsData), "VesselParts");
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(targetData), "Target");
-
-  XLSX.writeFile(wb, "GreatVoyage_Logbook_Template.xlsx");
+  XLSX.writeFile(wb, "FIRE_Template.xlsx");
 }
 
-// ─── CALCULATION ENGINE ──────────────────────────────────────────────────────
-function calculate(fuelRow, parts, targetRow) {
-  const { Bulan_On: on, Bulan_Off: off, Gaji_Laut: gaji, Biaya_Laut: biayaLaut, Biaya_Darat: biayaDarat } = fuelRow;
-  const { Target_Passive_Income: targetPI } = targetRow;
-
-  const annualFuel = (gaji * on) - (biayaLaut * on) - (biayaDarat * off);
-  const totalMonths = on + off;
-  const contractsPerYear = 12 / totalMonths;
-  const annualSaving = annualFuel;
-
-  // Weighted average return
-  const weightedReturn = parts.reduce((acc, p) => {
-    return acc + (p.Alokasi_Persen / 100) * (p.Return_Persen / 100);
-  }, 0);
-
-  // FIRE target: Target * 25 (4% rule)
-  const fireCapital = targetPI * 12 * 25;
-
-  // Projection: compound growth on accumulated portfolio
-  const projectionData = [];
-  let portfolio = 0;
-  let salaryAccum = 0;
-  const years = 30;
-
-  for (let y = 1; y <= years; y++) {
-    portfolio = (portfolio + annualSaving) * (1 + weightedReturn);
-    salaryAccum += annualSaving;
-    projectionData.push({
-      year: `Thn ${y}`,
-      Investasi: Math.round(portfolio),
-      GajiSaja: Math.round(salaryAccum),
-      FIRE: Math.round(fireCapital)
-    });
-  }
-
-  // Voyage duration: how many contracts to reach FIRE
-  let accum = 0;
-  let contractCount = 0;
-  while (accum < fireCapital && contractCount < 500) {
-    accum = (accum + annualSaving / contractsPerYear) * (1 + weightedReturn / contractsPerYear);
-    contractCount++;
-  }
-
-  const yearsToFIRE = contractCount / contractsPerYear;
-
-  return { annualFuel, annualSaving, weightedReturn, fireCapital, projectionData, contractCount, yearsToFIRE, parts, targetPI, on, off, gaji };
+// ══════════════════════════════════════════════
+//  EXPORT CSV
+// ══════════════════════════════════════════════
+function exportResultCSV() {
+  if (!lastResult) return;
+  const header = "Tahun,Usia,Portfolio USD,Portfolio IDR,FIRE Number,Status\n";
+  const rows = lastResult.rows.map(r =>
+    `${r.year},${r.age},${r.portfolio},${r.portfolioIDR},${r.fireNum},${r.isFire?'FIRE!':'Menuju FIRE'}`
+  ).join('\n');
+  const blob = new Blob([header+rows], {type:'text/csv'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'fire_projection.csv';
+  a.click();
 }
 
-// ─── VESSEL SVG ───────────────────────────────────────────────────────────────
-function VesselSVG({ parts }) {
-  const getColor = (idx) => {
-    const colors = [GOLD, TEAL, "#A78BFA", "#F472B6", GREEN];
-    return colors[idx % colors.length];
-  };
-
-  const engineAlloc = parts[0]?.Alokasi_Persen || 0;
-  const hullAlloc = parts[1]?.Alokasi_Persen || 0;
-  const lifeAlloc = parts[2]?.Alokasi_Persen || 0;
-  const engineColor = parts[0] ? getColor(0) : "#334155";
-  const hullColor = parts[1] ? getColor(1) : "#334155";
-  const lifeColor = parts[2] ? getColor(2) : "#334155";
-
-  return (
-    <svg viewBox="0 0 280 180" xmlns="http://www.w3.org/2000/svg" style={{ width: "100%", maxWidth: 340, filter: "drop-shadow(0 0 24px rgba(197,160,89,0.18))" }}>
-      <defs>
-        <radialGradient id="engineGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor={engineColor} stopOpacity="0.7" />
-          <stop offset="100%" stopColor={engineColor} stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id="hullGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor={hullColor} stopOpacity="0.5" />
-          <stop offset="100%" stopColor={hullColor} stopOpacity="0" />
-        </radialGradient>
-        <filter id="glow">
-          <feGaussianBlur stdDeviation="2.5" result="coloredBlur" />
-          <feMerge>
-            <feMergeNode in="coloredBlur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-      </defs>
-
-      {/* Water */}
-      <ellipse cx="140" cy="158" rx="120" ry="14" fill="#0D2137" opacity="0.8" />
-      <path d="M20 155 Q60 148 100 155 Q140 162 180 155 Q220 148 260 155" stroke={TEAL} strokeWidth="1.5" fill="none" opacity="0.4" />
-
-      {/* Hull */}
-      <path d="M50 120 L60 145 L220 145 L230 120 Z" fill={hullColor} opacity="0.85" filter="url(#glow)" />
-      <ellipse cx="140" cy="120" rx="80" ry="6" fill={hullColor} opacity="0.4" />
-      <rect x="50" y="112" width="180" height="10" rx="2" fill={hullColor} opacity="0.6" />
-
-      {/* Hull glow overlay */}
-      <ellipse cx="140" cy="135" rx="90" ry="18" fill="url(#hullGlow)" />
-
-      {/* Cabin / Superstructure */}
-      <rect x="90" y="85" width="100" height="35" rx="4" fill="#0F2744" stroke={GOLD} strokeWidth="1.2" />
-      <rect x="100" y="92" width="20" height="14" rx="2" fill={NAVY} stroke={TEAL} strokeWidth="0.8" opacity="0.9" />
-      <rect x="128" y="92" width="20" height="14" rx="2" fill={NAVY} stroke={TEAL} strokeWidth="0.8" opacity="0.9" />
-      <rect x="156" y="92" width="20" height="14" rx="2" fill={NAVY} stroke={TEAL} strokeWidth="0.8" opacity="0.9" />
-
-      {/* Funnel / Engine stack */}
-      <rect x="155" y="60" width="22" height="32" rx="3" fill={engineColor} opacity="0.9" filter="url(#glow)" />
-      <rect x="160" y="52" width="12" height="14" rx="2" fill={engineColor} opacity="0.8" />
-      {/* Smoke */}
-      <circle cx="166" cy="46" r="5" fill={engineColor} opacity={engineAlloc > 30 ? 0.6 : 0.2} />
-      <circle cx="162" cy="38" r="4" fill={engineColor} opacity={engineAlloc > 30 ? 0.4 : 0.1} />
-      <circle cx="169" cy="31" r="3" fill={engineColor} opacity={engineAlloc > 30 ? 0.25 : 0.05} />
-
-      {/* Mast */}
-      <line x1="130" y1="30" x2="130" y2="90" stroke={GOLD} strokeWidth="2" />
-      <line x1="100" y1="50" x2="160" y2="50" stroke={GOLD} strokeWidth="1.2" />
-
-      {/* Flag */}
-      <polygon points="130,30 155,40 130,50" fill={GOLD_LIGHT} opacity="0.9" />
-
-      {/* Lifebuoy */}
-      <circle cx="65" cy="115" r="12" fill="none" stroke={lifeColor} strokeWidth="3.5" filter="url(#glow)" />
-      <circle cx="65" cy="115" r="6" fill={lifeColor} opacity="0.3" />
-      <line x1="65" y1="103" x2="65" y2="108" stroke={lifeColor} strokeWidth="2" />
-      <line x1="65" y1="122" x2="65" y2="127" stroke={lifeColor} strokeWidth="2" />
-      <line x1="53" y1="115" x2="58" y2="115" stroke={lifeColor} strokeWidth="2" />
-      <line x1="72" y1="115" x2="77" y2="115" stroke={lifeColor} strokeWidth="2" />
-
-      {/* Engine glow */}
-      <ellipse cx="166" cy="76" rx="16" ry="24" fill="url(#engineGlow)" />
-
-      {/* Anchor */}
-      <text x="210" y="138" fontSize="14" fill={GOLD} opacity="0.7">⚓</text>
-    </svg>
-  );
+// ══════════════════════════════════════════════
+//  RESET
+// ══════════════════════════════════════════════
+function resetForm() {
+  document.getElementById('m_age').value = 32;
+  document.getElementById('m_fire_age').value = 45;
+  document.getElementById('m_salary').value = 3500;
+  document.getElementById('m_contract').value = 8;
+  document.getElementById('m_leave').value = 4;
+  document.getElementById('m_savings').value = 15000;
+  document.getElementById('m_expense').value = 800;
+  document.getElementById('m_fire_expense').value = 2000;
+  document.getElementById('m_return').value = 8;
+  document.getElementById('m_inflation').value = 5;
+  document.getElementById('m_zakat').value = 2.5;
+  document.getElementById('m_swr').value = 4;
+  document.getElementById('m_kurs').value = 16000;
+  document.getElementById('b1').value = 50;
+  document.getElementById('b2').value = 30;
+  document.getElementById('b3').value = 20;
+  syncBucket();
+  document.getElementById('results-panel').classList.remove('visible');
 }
 
-// ─── CUSTOM TOOLTIP ──────────────────────────────────────────────────────────
-function CustomTooltip({ active, payload, label }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div style={{ background: "#0D2137", border: `1px solid ${GOLD}40`, borderRadius: 10, padding: "10px 16px" }}>
-      <p style={{ color: GOLD, fontFamily: "'Playfair Display', serif", marginBottom: 6, fontSize: 13 }}>{label}</p>
-      {payload.map((p) => (
-        <p key={p.name} style={{ color: p.color, fontSize: 12, margin: "2px 0", fontFamily: "monospace" }}>
-          {p.name}: <b>${p.value?.toLocaleString()}</b>
-        </p>
-      ))}
-    </div>
-  );
-}
-
-// ─── MAIN COMPONENT ──────────────────────────────────────────────────────────
-export default function TheGreatVoyage() {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const [dragging, setDragging] = useState(false);
-  const [fileName, setFileName] = useState(null);
-  const fileRef = useRef();
-
-  const parseFile = useCallback((file) => {
-    setError(null);
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const wb = XLSX.read(e.target.result, { type: "array" });
-
-        // Validate sheets
-        const missingSheets = [];
-        if (!wb.SheetNames.includes("Fueling")) missingSheets.push("Fueling");
-        if (!wb.SheetNames.includes("VesselParts")) missingSheets.push("VesselParts");
-        if (!wb.SheetNames.includes("Target")) missingSheets.push("Target");
-        if (missingSheets.length) {
-          setError(`Sheet tidak ditemukan: ${missingSheets.join(", ")}. Gunakan template yang disediakan.`);
-          return;
-        }
-
-        const fuelSheet = XLSX.utils.sheet_to_json(wb.Sheets["Fueling"]);
-        const partsSheet = XLSX.utils.sheet_to_json(wb.Sheets["VesselParts"]);
-        const targetSheet = XLSX.utils.sheet_to_json(wb.Sheets["Target"]);
-
-        // Validate columns
-        const fuelRow = fuelSheet[0] || {};
-        const missingFuel = REQUIRED_FUEL_COLS.filter(c => !(c in fuelRow));
-        if (missingFuel.length) { setError(`Kolom hilang di sheet Fueling: ${missingFuel.join(", ")}`); return; }
-
-        const partRow = partsSheet[0] || {};
-        const missingParts = REQUIRED_PARTS_COLS.filter(c => !(c in partRow));
-        if (missingParts.length) { setError(`Kolom hilang di sheet VesselParts: ${missingParts.join(", ")}`); return; }
-
-        const targetRow = targetSheet[0] || {};
-        if (!("Target_Passive_Income" in targetRow)) { setError("Kolom Target_Passive_Income tidak ditemukan di sheet Target."); return; }
-
-        const parts = partsSheet.map(r => ({
-          Nama_Aset: r.Nama_Aset,
-          Alokasi_Persen: Number(r.Alokasi_Persen),
-          Return_Persen: Number(r.Return_Persen)
-        }));
-
-        const result = calculate(fuelRow, parts, targetRow);
-        setData(result);
-        setFileName(file.name);
-      } catch (err) {
-        setError("Gagal membaca file. Pastikan format Excel valid.");
-      }
-    };
-    reader.readAsArrayBuffer(file);
-  }, []);
-
-  const handleDrop = useCallback((e) => {
-    e.preventDefault();
-    setDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (file) parseFile(file);
-  }, [parseFile]);
-
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) parseFile(file);
-  };
-
-  // ── EMPTY STATE ─────────────────────────────────────────────────────────────
-  if (!data) {
-    return (
-      <div style={{
-        minHeight: "100vh", background: NAVY,
-        fontFamily: "'Georgia', 'Times New Roman', serif",
-        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-        padding: "40px 20px", position: "relative", overflow: "hidden"
-      }}>
-        {/* Background decoration */}
-        <div style={{
-          position: "absolute", inset: 0, opacity: 0.04,
-          backgroundImage: `radial-gradient(circle at 20% 50%, ${GOLD} 0%, transparent 50%),
-                            radial-gradient(circle at 80% 20%, ${TEAL} 0%, transparent 40%)`,
-          pointerEvents: "none"
-        }} />
-
-        {/* Compass decoration */}
-        <div style={{ fontSize: 56, marginBottom: 8, filter: `drop-shadow(0 0 20px ${GOLD}60)` }}>🧭</div>
-
-        <h1 style={{
-          fontFamily: "'Playfair Display', 'Georgia', serif",
-          color: GOLD_LIGHT, fontSize: "clamp(28px, 5vw, 48px)",
-          textAlign: "center", margin: "0 0 8px",
-          textShadow: `0 0 40px ${GOLD}50`, letterSpacing: "0.05em"
-        }}>
-          The Great Voyage
-        </h1>
-        <p style={{ color: "#7A9AB5", fontSize: 15, textAlign: "center", marginBottom: 48, maxWidth: 420, lineHeight: 1.7 }}>
-          Navigasi menuju kebebasan finansial. Upload Logbook Excel-mu untuk memulai pelayaran.
-        </p>
-
-        {/* Drop Zone */}
-        <div
-          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
-          onClick={() => fileRef.current?.click()}
-          style={{
-            width: "100%", maxWidth: 420, border: `2px dashed ${dragging ? GOLD : "#2A4A6B"}`,
-            borderRadius: 16, padding: "48px 32px", textAlign: "center", cursor: "pointer",
-            background: dragging ? `${GOLD}08` : `${NAVY2}80`,
-            transition: "all 0.3s ease",
-            boxShadow: dragging ? `0 0 40px ${GOLD}30` : "none"
-          }}
-        >
-          <Upload size={36} color={dragging ? GOLD : "#4A7A9B"} style={{ marginBottom: 16, display: "block", margin: "0 auto 16px" }} />
-          <p style={{ color: dragging ? GOLD_LIGHT : "#7A9AB5", fontSize: 15, margin: 0 }}>
-            {dragging ? "Lepaskan untuk upload..." : "Drag & drop file Excel di sini, atau klik untuk memilih"}
-          </p>
-          <p style={{ color: "#3A6A8A", fontSize: 12, marginTop: 8 }}>Mendukung: .xlsx, .xls</p>
-        </div>
-        <input ref={fileRef} type="file" accept=".xlsx,.xls" onChange={handleFileChange} style={{ display: "none" }} />
-
-        {/* Error */}
-        {error && (
-          <div style={{
-            marginTop: 20, padding: "14px 20px", borderRadius: 10,
-            background: `${RED}15`, border: `1px solid ${RED}50`,
-            display: "flex", alignItems: "flex-start", gap: 10, maxWidth: 420, width: "100%"
-          }}>
-            <AlertTriangle size={18} color={RED} style={{ flexShrink: 0, marginTop: 2 }} />
-            <p style={{ color: "#FCA5A5", fontSize: 13, margin: 0, lineHeight: 1.6 }}>{error}</p>
-          </div>
-        )}
-
-        {/* Download Template */}
-        <button
-          onClick={downloadTemplate}
-          style={{
-            marginTop: 28, display: "flex", alignItems: "center", gap: 8,
-            background: "transparent", border: `1px solid ${GOLD}60`,
-            color: GOLD, padding: "12px 24px", borderRadius: 8, cursor: "pointer",
-            fontSize: 14, fontFamily: "inherit", transition: "all 0.2s",
-            letterSpacing: "0.05em"
-          }}
-          onMouseEnter={e => { e.currentTarget.style.background = `${GOLD}15`; e.currentTarget.style.borderColor = GOLD; }}
-          onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = `${GOLD}60`; }}
-        >
-          <Download size={16} />
-          Download Template Logbook
-        </button>
-      </div>
-    );
-  }
-
-  // ── DASHBOARD STATE ─────────────────────────────────────────────────────────
-  const {
-    annualFuel, annualSaving, weightedReturn, fireCapital,
-    projectionData, contractCount, yearsToFIRE,
-    parts, targetPI, on, off, gaji
-  } = data;
-
-  const fireYear = projectionData.findIndex(d => d.Investasi >= fireCapital);
-  const fireReached = fireYear >= 0;
-
-  const getColor = (idx) => {
-    const colors = [GOLD, TEAL, "#A78BFA", "#F472B6", GREEN];
-    return colors[idx % colors.length];
-  };
-
-  return (
-    <div style={{
-      minHeight: "100vh", background: NAVY,
-      fontFamily: "'Georgia', 'Times New Roman', serif",
-      color: "#C8D8E8", padding: "24px 16px"
-    }}>
-      {/* ── HEADER */}
-      <div style={{ textAlign: "center", marginBottom: 32, position: "relative" }}>
-        <p style={{ color: "#4A7A9B", fontSize: 12, letterSpacing: "0.2em", marginBottom: 4, textTransform: "uppercase" }}>
-          Logbook: {fileName}
-        </p>
-        <h1 style={{
-          fontFamily: "'Playfair Display', 'Georgia', serif",
-          color: GOLD_LIGHT, fontSize: "clamp(22px, 4vw, 36px)",
-          margin: 0, textShadow: `0 0 30px ${GOLD}40`
-        }}>
-          ⚓ The Great Voyage
-        </h1>
-        <button
-          onClick={() => { setData(null); setError(null); setFileName(null); }}
-          style={{
-            position: "absolute", right: 0, top: "50%", transform: "translateY(-50%)",
-            background: "transparent", border: `1px solid #2A4A6B`,
-            color: "#4A7A9B", padding: "6px 14px", borderRadius: 6,
-            cursor: "pointer", fontSize: 12, fontFamily: "inherit"
-          }}
-        >
-          Ganti File
-        </button>
-      </div>
-
-      <div style={{ maxWidth: 960, margin: "0 auto" }}>
-
-        {/* ── ROW 1: VESSEL + STATUS */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 20 }}>
-
-          {/* Vessel Visual */}
-          <div style={{
-            background: `${NAVY2}CC`, border: `1px solid ${GOLD}25`,
-            borderRadius: 16, padding: "24px 16px", display: "flex",
-            flexDirection: "column", alignItems: "center"
-          }}>
-            <p style={{ color: GOLD, fontSize: 12, letterSpacing: "0.15em", textTransform: "uppercase", marginBottom: 12, margin: "0 0 12px" }}>
-              Armada Investasi
-            </p>
-            <VesselSVG parts={parts} />
-            <div style={{ width: "100%", marginTop: 16, display: "flex", flexDirection: "column", gap: 6 }}>
-              {parts.map((p, i) => (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <div style={{ width: 10, height: 10, borderRadius: "50%", background: getColor(i), boxShadow: `0 0 6px ${getColor(i)}` }} />
-                    <span style={{ fontSize: 12, color: "#8AAABF" }}>{p.Nama_Aset}</span>
-                  </div>
-                  <span style={{ fontSize: 12, color: getColor(i), fontFamily: "monospace" }}>
-                    {p.Alokasi_Persen}% @ {p.Return_Persen}%
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Status Panel */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {/* FIRE Status */}
-            <div style={{
-              background: fireReached ? `${GREEN}10` : `${GOLD}08`,
-              border: `1px solid ${fireReached ? GREEN : GOLD}40`,
-              borderRadius: 14, padding: "18px 20px", flex: 1
-            }}>
-              <p style={{ color: "#6A9AB5", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.15em", margin: "0 0 6px" }}>
-                Sisa Perjalanan
-              </p>
-              <p style={{
-                fontFamily: "'Playfair Display', serif",
-                color: fireReached ? GREEN : GOLD_LIGHT,
-                fontSize: "clamp(24px, 4vw, 36px)", margin: "0 0 4px",
-                textShadow: `0 0 20px ${fireReached ? GREEN : GOLD}50`
-              }}>
-                {contractCount} Kontrak
-              </p>
-              <p style={{ color: "#6A9AB5", fontSize: 13, margin: 0 }}>
-                ≈ {yearsToFIRE.toFixed(1)} tahun menuju FIRE
-              </p>
-            </div>
-
-            {/* Key Metrics */}
-            {[
-              { label: "Annual Fuel (Tabungan/Thn)", value: `$${annualFuel.toLocaleString()}`, color: GOLD },
-              { label: "Modal FIRE (Target × 25)", value: `$${fireCapital.toLocaleString()}`, color: TEAL },
-              { label: "Weighted Return", value: `${(weightedReturn * 100).toFixed(2)}%`, color: "#A78BFA" },
-              { label: "Target Passive Income/Bln", value: `$${targetPI.toLocaleString()}`, color: GREEN },
-            ].map((m, i) => (
-              <div key={i} style={{
-                background: `${NAVY2}CC`, border: `1px solid #1A3A5A`,
-                borderRadius: 10, padding: "12px 16px",
-                display: "flex", justifyContent: "space-between", alignItems: "center"
-              }}>
-                <span style={{ fontSize: 12, color: "#6A9AB5" }}>{m.label}</span>
-                <span style={{ fontFamily: "monospace", fontWeight: "bold", color: m.color, fontSize: 15 }}>{m.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* ── ROW 2: CONTRACT STATS */}
-        <div style={{
-          display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14, marginBottom: 20
-        }}>
-          {[
-            { icon: "⚡", label: "Bulan On-Board", value: `${on} bln`, sub: "per kontrak" },
-            { icon: "🏠", label: "Bulan Off-Board", value: `${off} bln`, sub: "per kontrak" },
-            { icon: "💰", label: "Gaji Laut/Bln", value: `$${Number(gaji).toLocaleString()}`, sub: "gross" },
-          ].map((s, i) => (
-            <div key={i} style={{
-              background: `${NAVY2}CC`, border: `1px solid ${GOLD}20`,
-              borderRadius: 12, padding: "16px", textAlign: "center"
-            }}>
-              <div style={{ fontSize: 22, marginBottom: 8 }}>{s.icon}</div>
-              <p style={{ color: "#6A9AB5", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em", margin: "0 0 4px" }}>{s.label}</p>
-              <p style={{ fontFamily: "monospace", color: GOLD_LIGHT, fontSize: 20, margin: "0 0 2px", fontWeight: "bold" }}>{s.value}</p>
-              <p style={{ color: "#4A6A7A", fontSize: 11, margin: 0 }}>{s.sub}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* ── ROW 3: PROJECTION CHART */}
-        <div style={{
-          background: `${NAVY2}CC`, border: `1px solid ${GOLD}25`,
-          borderRadius: 16, padding: "24px 16px 16px", marginBottom: 20
-        }}>
-          <p style={{ color: GOLD, fontSize: 12, letterSpacing: "0.15em", textTransform: "uppercase", margin: "0 0 20px", paddingLeft: 8 }}>
-            Proyeksi Pelayaran — Jalur Investasi vs Gaji Saja
-          </p>
-          <ResponsiveContainer width="100%" height={260}>
-            <AreaChart data={projectionData.filter((_, i) => i % 2 === 0 || i === projectionData.length - 1)} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-              <defs>
-                <linearGradient id="gradInv" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor={GOLD} stopOpacity={0.3} />
-                  <stop offset="95%" stopColor={GOLD} stopOpacity={0} />
-                </linearGradient>
-                <linearGradient id="gradSal" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor={TEAL} stopOpacity={0.2} />
-                  <stop offset="95%" stopColor={TEAL} stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1A3A5A" />
-              <XAxis dataKey="year" tick={{ fill: "#4A7A9B", fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: "#4A7A9B", fontSize: 10 }} axisLine={false} tickLine={false}
-                tickFormatter={v => v >= 1000000 ? `$${(v / 1000000).toFixed(1)}M` : `$${(v / 1000).toFixed(0)}K`} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend wrapperStyle={{ color: "#8AAABF", fontSize: 12 }} />
-              <Area type="monotone" dataKey="GajiSaja" name="Jalur Gaji Saja" stroke={TEAL} fill="url(#gradSal)" strokeWidth={2} dot={false} strokeDasharray="5 3" />
-              <Area type="monotone" dataKey="Investasi" name="Jalur Investasi" stroke={GOLD} fill="url(#gradInv)" strokeWidth={2.5} dot={false} />
-              {fireReached && (
-                <Area type="monotone" dataKey="FIRE" name="Target FIRE" stroke={RED} fill="none" strokeWidth={1.5} strokeDasharray="4 4" dot={false} />
-              )}
-            </AreaChart>
-          </ResponsiveContainer>
-          {fireReached && (
-            <p style={{ textAlign: "center", color: GREEN, fontSize: 13, marginTop: 12, fontFamily: "inherit" }}>
-              🎯 FIRE tercapai di sekitar <b>Tahun {fireYear + 1}</b> dengan jalur investasi
-            </p>
-          )}
-        </div>
-
-        {/* ── ROW 4: ASSET ALLOCATION TABLE */}
-        <div style={{
-          background: `${NAVY2}CC`, border: `1px solid ${GOLD}25`,
-          borderRadius: 16, padding: "20px"
-        }}>
-          <p style={{ color: GOLD, fontSize: 12, letterSpacing: "0.15em", textTransform: "uppercase", margin: "0 0 16px" }}>
-            Manifest Aset — Vessel Parts
-          </p>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr>
-                {["Nama Aset", "Alokasi", "Return/Thn", "Annual Fuel → Aset"].map(h => (
-                  <th key={h} style={{ textAlign: "left", color: "#4A7A9B", fontWeight: "normal", paddingBottom: 10, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em", borderBottom: `1px solid #1A3A5A` }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {parts.map((p, i) => {
-                const allocated = annualSaving * (p.Alokasi_Persen / 100);
-                return (
-                  <tr key={i} style={{ borderBottom: `1px solid #1A3A5A22` }}>
-                    <td style={{ padding: "10px 0", display: "flex", alignItems: "center", gap: 8 }}>
-                      <div style={{ width: 8, height: 8, borderRadius: "50%", background: getColor(i), flexShrink: 0 }} />
-                      <span style={{ color: "#C8D8E8" }}>{p.Nama_Aset}</span>
-                    </td>
-                    <td style={{ color: getColor(i), fontFamily: "monospace" }}>{p.Alokasi_Persen}%</td>
-                    <td style={{ color: "#8AAABF", fontFamily: "monospace" }}>{p.Return_Persen}%</td>
-                    <td style={{ color: GOLD_LIGHT, fontFamily: "monospace" }}>${allocated.toLocaleString(undefined, { maximumFractionDigits: 0 })}/thn</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Footer */}
-        <p style={{ textAlign: "center", color: "#2A4A6A", fontSize: 11, marginTop: 24, letterSpacing: "0.1em" }}>
-          THE GREAT VOYAGE · SEAFARER WEALTH NAVIGATOR · DATA DRIVEN BY YOUR LOGBOOK
-        </p>
-      </div>
-    </div>
-  );
-}
+// Init
+syncBucket();
+</script>
+</body>
+</html>
